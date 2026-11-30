@@ -7,12 +7,11 @@ Independent, GPL-2.0-only Cummins ECM calibration transfer utility for Windows a
 | Platform | Latest build |
 | --- | --- |
 | Windows x86 | [EXE](builds/latest/CalibrationTransfer-win-x86.exe) |
-| Windows x64 | [EXE](builds/latest/CalibrationTransfer-win-x64.exe) |
 | Android | [APK](builds/latest/CalibrationTransfer-android.apk) |
 
 [SHA-256 checksums](builds/latest/) · [Versioned releases](https://github.com/irontom10/cummins-cal-transfer/releases)
 
-Windows requires a matching RP1210 vendor DLL and Visual C++ Redistributable. Use x86 for 32-bit-only adapters.
+Windows requires a 32-bit RP1210 vendor DLL. The native application uses the static Microsoft CRT.
 
 ## Features
 
@@ -35,14 +34,10 @@ Existing clones: `git submodule update --init --recursive`.
 
 | Command | Target |
 | --- | --- |
-| `build.bat` | Native WinAPI x86 (LLVM, default) |
-| `build-x64.bat` | Native WinAPI x64 |
-| `build.bat win-api` | Static CRT x86 |
-| `build.bat win-forms` | Legacy .NET 10 frontend |
-| `build-raylib.bat` | Experimental raylib x86 frontend |
+| `build.bat` | Native WinAPI x86 (static CRT) |
 | `./build-android.sh` or `build-android.bat` | Android APK |
 
-Windows builds require MSVC and the Windows SDK; default builds also require LLVM. See the [Android build guide](src/android/README.md), [raylib build guide](src/windows/raylib/README.md) and [WinAPI build variants](docs/winapi-binary-size.md).
+Windows builds require x86 MSVC tools and the Windows SDK. See the [Android build guide](src/android/README.md).
 
 ## Configuration
 
@@ -61,7 +56,7 @@ CRC utility: `build\tools\crc_call.exe check mycal.xcal` or `set mycal.xcal`.
 - [Upload validation](docs/upload-validation.md) — 2,287 reference requests matched byte-for-byte.
 - [Memory descriptors](docs/memory-descriptor-validation.md) · [ECH/ECHO](docs/ech-echo.md) · [CM2450E Secure CLIP](docs/cm2450e-secure-clip.md) · [Experimental CM2450A/BKK](docs/experimental-cm2450a-bkk.md).
 
-GitHub Actions builds Windows x86/x64 and Android on normal pushes and pull requests. Version tags publish release assets.
+GitHub Actions builds Windows x86 and Android on normal pushes and pull requests. Version tags publish release assets.
 
 ## License
 

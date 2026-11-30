@@ -32,16 +32,24 @@ jobs:
           }
           "RELEASE_TAG=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Build default LLVM x86 WinAPI
+      - name: Build native static-CRT x86 WinAPI
         shell: cmd
         run: build.bat
 
-      - name: Verify default executable size
+      - name: Verify native x86 executable
         shell: pwsh
         run: |
-          $exe = Get-Item 'build/app/CalibrationTransfer.exe'
-          Write-Host ("Default WinAPI EXE: {0:N0} bytes" -f $exe.Length)
-          if ($exe.Length -gt 102400) { throw "Default EXE should be the compact LLVM x86 build (under 100 KiB)." }
+          $path = 'build/app/CalibrationTransfer.exe'
+          $bytes = [System.IO.File]::ReadAllBytes($path)
+          if ($bytes.Length -lt 256) { throw 'Missing/invalid x86 executable.' }
+          $offset = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ($offset -lt 0x40 -or $offset + 26 -gt $bytes.Length) { throw 'Invalid PE header.' }
+          if ([BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or
+              [BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x14c -or
+              [BitConverter]::ToUInt16($bytes, $offset + 24) -ne 0x10b) {
+            throw 'Expected PE32 x86 executable.'
+          }
+          Write-Host ("Native WinAPI EXE: {0:N0} bytes" -f $bytes.Length)
 
       - name: Prepare Windows release asset
         shell: pwsh
@@ -214,7 +222,7 @@ jobs:
           mkdir -p builds/latest
           cp release-assets/* builds/latest/
 
-          # The small default Windows EXE and its SHA-256 are committed
+          # The native Windows EXE and its SHA-256 are committed
           # directly, matching the separately uploaded GitHub Release asset.
 
           git config user.name "github-actions[bot]"

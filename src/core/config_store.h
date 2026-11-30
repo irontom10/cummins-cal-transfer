@@ -3,11 +3,7 @@
 
 #ifdef _WIN32
 #define CT_CONFIG_CALL __cdecl
-#ifdef CT_CONFIG_EXPORTS
-#define CT_CONFIG_API __declspec(dllexport)
-#else
-#define CT_CONFIG_API __declspec(dllimport)
-#endif
+#define CT_CONFIG_API
 #else
 #define CT_CONFIG_CALL
 #define CT_CONFIG_API

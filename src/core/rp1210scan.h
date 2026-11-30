@@ -2,7 +2,7 @@
 #define RP1210SCAN_H
 
 #ifdef _WIN32
-#define RP1210_EXPORT __declspec(dllexport)
+#define RP1210_EXPORT
 #define RP1210_CALL __cdecl
 #else
 #define RP1210_EXPORT
