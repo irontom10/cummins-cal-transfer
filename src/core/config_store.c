@@ -1,19 +1,6 @@
-/*
- * config_store.c
- *
- * Portable C89 TOML-backed UI configuration store.
- *
- * The parser/editor is shared by Windows and Android. Platform code only
- * chooses the config path: Windows uses the historical
- * ~/.config/CalibrationTransfer/config.toml location while Android passes its
- * app-private files/config.toml path through ct_config_load_path().
- */
-
-#include <stdio.h>
+/* CalTransfer default path and ABI adapter. Shared TOML implementation: errs-lib. */
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
-
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -21,178 +8,17 @@
 #else
 #include <errno.h>
 #include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
 #endif
-
 #define CT_CONFIG_EXPORTS
 #include "config_store.h"
+#include "j_config.h"
 #include "j_string.h"
-
 #define CT_PATH_CAP 4096
-#define CT_ERROR_CAP 512
-
-struct ct_line_store {
-    char **line;
-    size_t count;
-    size_t capacity;
-};
-
-static struct ct_line_store g_store;
-static char g_path[CT_PATH_CAP];
-static char g_last_error[CT_ERROR_CAP];
-static int g_loaded = 0;
-
-static void
-ct_set_error(const char *text)
+static char g_path_error[512];
+static void ct_set_error(const char *text)
 {
-    (void)j_str_copy(g_last_error, sizeof(g_last_error), text);
+    (void)j_str_copy(g_path_error, sizeof(g_path_error), text);
 }
-
-static void
-ct_store_clear(void)
-{
-    size_t i;
-
-    for (i = 0U; i < g_store.count; ++i)
-        free(g_store.line[i]);
-
-    free(g_store.line);
-    g_store.line = NULL;
-    g_store.count = 0U;
-    g_store.capacity = 0U;
-}
-
-static int
-ct_store_reserve(size_t required)
-{
-    size_t capacity;
-    char **new_lines;
-
-    if (required <= g_store.capacity)
-        return 1;
-
-    capacity = g_store.capacity == 0U ? 32U : g_store.capacity;
-    while (capacity < required) {
-        if (capacity > ((size_t)-1) / 2U)
-            return 0;
-        capacity *= 2U;
-    }
-
-    new_lines = (char **)realloc(g_store.line, capacity * sizeof(char *));
-    if (new_lines == NULL)
-        return 0;
-
-    g_store.line = new_lines;
-    g_store.capacity = capacity;
-    return 1;
-}
-
-static int
-ct_store_insert(size_t index, const char *text)
-{
-    char *copy;
-
-    if (index > g_store.count)
-        return 0;
-
-    if (!ct_store_reserve(g_store.count + 1U))
-        return 0;
-
-    copy = j_strdup(text);
-    if (copy == NULL)
-        return 0;
-
-    if (index < g_store.count) {
-        memmove(&g_store.line[index + 1U],
-                &g_store.line[index],
-                (g_store.count - index) * sizeof(char *));
-    }
-
-    g_store.line[index] = copy;
-    ++g_store.count;
-    return 1;
-}
-
-static int
-ct_store_append(const char *text)
-{
-    return ct_store_insert(g_store.count, text);
-}
-
-static int
-ct_store_replace(size_t index, const char *text)
-{
-    char *copy;
-
-    if (index >= g_store.count)
-        return 0;
-
-    copy = j_strdup(text);
-    if (copy == NULL)
-        return 0;
-
-    free(g_store.line[index]);
-    g_store.line[index] = copy;
-    return 1;
-}
-
-static char *
-ct_read_line(FILE *fp)
-{
-    char *buffer;
-    size_t length;
-    size_t capacity;
-    int ch;
-    char *grown;
-
-    capacity = 128U;
-    length = 0U;
-    buffer = (char *)malloc(capacity);
-    if (buffer == NULL)
-        return NULL;
-
-    for (;;) {
-        ch = fgetc(fp);
-        if (ch == EOF)
-            break;
-
-        if (ch == '\n')
-            break;
-
-        if (ch == '\r') {
-            ch = fgetc(fp);
-            if (ch != '\n' && ch != EOF)
-                ungetc(ch, fp);
-            break;
-        }
-
-        if (length + 1U >= capacity) {
-            if (capacity > ((size_t)-1) / 2U) {
-                free(buffer);
-                return NULL;
-            }
-            capacity *= 2U;
-            grown = (char *)realloc(buffer, capacity);
-            if (grown == NULL) {
-                free(buffer);
-                return NULL;
-            }
-            buffer = grown;
-        }
-
-        buffer[length++] = (char)ch;
-    }
-
-    if (ch == EOF && length == 0U) {
-        free(buffer);
-        return NULL;
-    }
-
-    buffer[length] = '\0';
-    return buffer;
-}
-
 #ifdef _WIN32
 static int
 ct_utf8_to_wide(const char *text, wchar_t *out, int out_count)
@@ -216,48 +42,6 @@ ct_utf8_to_wide(const char *text, wchar_t *out, int out_count)
     return required != 0;
 }
 
-static FILE *
-ct_fopen_path(const char *path, const char *mode)
-{
-    wchar_t wide_path[CT_PATH_CAP];
-    wchar_t wide_mode[16];
-
-    if (!ct_utf8_to_wide(path, wide_path, CT_PATH_CAP) ||
-        !ct_utf8_to_wide(mode, wide_mode, 16)) {
-        return NULL;
-    }
-
-    return _wfopen(wide_path, wide_mode);
-}
-
-static int
-ct_remove_path(const char *path)
-{
-    wchar_t wide_path[CT_PATH_CAP];
-
-    if (!ct_utf8_to_wide(path, wide_path, CT_PATH_CAP))
-        return 0;
-
-    return DeleteFileW(wide_path) != 0;
-}
-
-static int
-ct_replace_path(const char *from, const char *to)
-{
-    wchar_t wide_from[CT_PATH_CAP];
-    wchar_t wide_to[CT_PATH_CAP];
-
-    if (!ct_utf8_to_wide(from, wide_from, CT_PATH_CAP) ||
-        !ct_utf8_to_wide(to, wide_to, CT_PATH_CAP)) {
-        return 0;
-    }
-
-    return MoveFileExW(
-        wide_from,
-        wide_to,
-        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-}
-
 static int
 ct_mkdir_path(const char *path)
 {
@@ -272,12 +56,6 @@ ct_mkdir_path(const char *path)
 
     error = GetLastError();
     return error == ERROR_ALREADY_EXISTS;
-}
-
-static unsigned long
-ct_process_id(void)
-{
-    return (unsigned long)GetCurrentProcessId();
 }
 
 static int
@@ -311,24 +89,6 @@ ct_get_windows_home(char *out, int out_size)
     return required != 0;
 }
 #else
-static FILE *
-ct_fopen_path(const char *path, const char *mode)
-{
-    return fopen(path, mode);
-}
-
-static int
-ct_remove_path(const char *path)
-{
-    return remove(path) == 0;
-}
-
-static int
-ct_replace_path(const char *from, const char *to)
-{
-    return rename(from, to) == 0;
-}
-
 static int
 ct_mkdir_path(const char *path)
 {
@@ -338,290 +98,7 @@ ct_mkdir_path(const char *path)
     return errno == EEXIST;
 }
 
-static unsigned long
-ct_process_id(void)
-{
-    return (unsigned long)getpid();
-}
 #endif
-
-static int
-ct_is_name_char(int ch)
-{
-    return isalnum((unsigned char)ch) ||
-           ch == '_' ||
-           ch == '-' ||
-           ch == '.';
-}
-
-static int
-ct_is_array_table_header(const char *line)
-{
-    const char *p;
-
-    if (line == NULL)
-        return 0;
-
-    p = line;
-    while (*p != '\0' && isspace((unsigned char)*p))
-        ++p;
-
-    return p[0] == '[' && p[1] == '[';
-}
-
-static int
-ct_parse_table_header(const char *line, char *section, size_t section_size)
-{
-    const char *p;
-    const char *end;
-    size_t n;
-
-    if (line == NULL || section == NULL || section_size == 0U)
-        return 0;
-
-    p = line;
-    while (*p != '\0' && isspace((unsigned char)*p))
-        ++p;
-
-    if (*p != '[' || p[1] == '[')
-        return 0;
-
-    ++p;
-    end = strchr(p, ']');
-    if (end == NULL)
-        return 0;
-
-    while (end > p && isspace((unsigned char)end[-1]))
-        --end;
-    while (p < end && isspace((unsigned char)*p))
-        ++p;
-
-    if (p == end)
-        return 0;
-
-    n = (size_t)(end - p);
-    if (n >= section_size)
-        n = section_size - 1U;
-
-    memcpy(section, p, n);
-    section[n] = '\0';
-    return 1;
-}
-
-static int
-ct_extract_key(const char *line, char *key, size_t key_size)
-{
-    const char *p;
-    const char *eq;
-    const char *end;
-    size_t n;
-    size_t i;
-
-    if (line == NULL || key == NULL || key_size == 0U)
-        return 0;
-
-    p = line;
-    while (*p != '\0' && isspace((unsigned char)*p))
-        ++p;
-
-    if (*p == '\0' || *p == '#' || *p == '[')
-        return 0;
-
-    eq = strchr(p, '=');
-    if (eq == NULL)
-        return 0;
-
-    end = eq;
-    while (end > p && isspace((unsigned char)end[-1]))
-        --end;
-
-    if (end == p)
-        return 0;
-
-    n = (size_t)(end - p);
-    if (n >= key_size)
-        return 0;
-
-    for (i = 0U; i < n; ++i) {
-        if (!ct_is_name_char((unsigned char)p[i]))
-            return 0;
-    }
-
-    memcpy(key, p, n);
-    key[n] = '\0';
-    return 1;
-}
-
-static const char *
-ct_value_start(const char *line)
-{
-    const char *eq;
-
-    if (line == NULL)
-        return NULL;
-
-    eq = strchr(line, '=');
-    if (eq == NULL)
-        return NULL;
-
-    ++eq;
-    while (*eq != '\0' && isspace((unsigned char)*eq))
-        ++eq;
-    return eq;
-}
-
-static size_t
-ct_value_length_without_comment(const char *value)
-{
-    size_t i;
-    size_t end;
-    int quote;
-    int escaped;
-    int ch;
-
-    if (value == NULL)
-        return 0U;
-
-    quote = 0;
-    escaped = 0;
-    end = strlen(value);
-
-    for (i = 0U; value[i] != '\0'; ++i) {
-        ch = (unsigned char)value[i];
-
-        if (quote == '"') {
-            if (escaped) {
-                escaped = 0;
-                continue;
-            }
-            if (ch == '\\') {
-                escaped = 1;
-                continue;
-            }
-            if (ch == '"')
-                quote = 0;
-            continue;
-        }
-
-        if (quote == '\'') {
-            if (ch == '\'')
-                quote = 0;
-            continue;
-        }
-
-        if (ch == '"' || ch == '\'') {
-            quote = ch;
-            continue;
-        }
-
-        if (ch == '#') {
-            end = i;
-            break;
-        }
-    }
-
-    while (end != 0U && isspace((unsigned char)value[end - 1U]))
-        --end;
-
-    return end;
-}
-
-static int
-ct_find_key(const char *section,
-            const char *key,
-            size_t *line_index,
-            size_t *section_end)
-{
-    char current[256];
-    char parsed_section[256];
-    char parsed_key[256];
-    size_t i;
-    int in_section;
-    int saw_section;
-
-    if (section == NULL)
-        section = "";
-
-    current[0] = '\0';
-    in_section = section[0] == '\0';
-    saw_section = in_section;
-
-    if (section_end != NULL)
-        *section_end = g_store.count;
-
-    for (i = 0U; i < g_store.count; ++i) {
-        /*
-         * An array-of-tables is still a TOML table boundary.  We preserve it
-         * verbatim, but scalar section/key access deliberately does not treat
-         * [[profiles]] as the same thing as [profiles].
-         */
-        if (ct_is_array_table_header(g_store.line[i])) {
-            if (in_section && section_end != NULL)
-                *section_end = i;
-            current[0] = '\0';
-            in_section = 0;
-            continue;
-        }
-
-        if (ct_parse_table_header(g_store.line[i],
-                                  parsed_section,
-                                  sizeof(parsed_section))) {
-            if (in_section && section_end != NULL)
-                *section_end = i;
-
-            j_str_copy(current, sizeof(current), parsed_section);
-            in_section = strcmp(current, section) == 0;
-            if (in_section)
-                saw_section = 1;
-            continue;
-        }
-
-        if (!in_section)
-            continue;
-
-        if (ct_extract_key(g_store.line[i], parsed_key, sizeof(parsed_key)) &&
-            strcmp(parsed_key, key) == 0) {
-            if (line_index != NULL)
-                *line_index = i;
-            return 1;
-        }
-    }
-
-    if (in_section && section_end != NULL)
-        *section_end = g_store.count;
-
-    return saw_section ? -1 : 0;
-}
-
-static int
-ct_get_raw_internal(const char *section,
-                    const char *key,
-                    char *out,
-                    int out_size)
-{
-    size_t index;
-    const char *value;
-    size_t n;
-
-    if (key == NULL || key[0] == '\0' || out == NULL || out_size <= 0)
-        return 0;
-
-    if (ct_find_key(section, key, &index, NULL) != 1)
-        return 0;
-
-    value = ct_value_start(g_store.line[index]);
-    if (value == NULL)
-        return 0;
-
-    n = ct_value_length_without_comment(value);
-    if (n >= (size_t)out_size)
-        n = (size_t)out_size - 1U;
-
-    if (n != 0U)
-        memcpy(out, value, n);
-    out[n] = '\0';
-    return 1;
-}
 
 static int
 ct_join_path(char *out,
@@ -728,82 +205,6 @@ ct_build_default_path(char *out, int out_size)
     return 1;
 }
 
-static int
-ct_append_default_header(void)
-{
-    if (!ct_store_append("# CalibrationTransfer user configuration"))
-        return 0;
-    if (!ct_store_append("# Managed by the shared C89 configuration store"))
-        return 0;
-    return 1;
-}
-
-int CT_CONFIG_CALL
-ct_config_load_path(const char *path)
-{
-    FILE *fp;
-    char *line;
-    size_t n;
-
-    ct_store_clear();
-    g_loaded = 0;
-    g_path[0] = '\0';
-    ct_set_error("");
-
-    if (path == NULL || path[0] == '\0') {
-        ct_set_error("Configuration path is empty.");
-        return -1;
-    }
-
-    n = strlen(path);
-    if (n >= sizeof(g_path)) {
-        ct_set_error("Configuration path is too long.");
-        return -1;
-    }
-
-    memcpy(g_path, path, n + 1U);
-
-    fp = ct_fopen_path(g_path, "rb");
-    if (fp == NULL) {
-        if (!ct_append_default_header()) {
-            g_path[0] = '\0';
-            ct_set_error("Out of memory while creating default configuration.");
-            return -1;
-        }
-
-        g_loaded = 1;
-        return 0;
-    }
-
-    for (;;) {
-        line = ct_read_line(fp);
-        if (line == NULL)
-            break;
-
-        if (!ct_store_append(line)) {
-            free(line);
-            fclose(fp);
-            ct_store_clear();
-            g_path[0] = '\0';
-            ct_set_error("Out of memory while loading configuration.");
-            return -1;
-        }
-        free(line);
-    }
-
-    if (ferror(fp)) {
-        fclose(fp);
-        ct_store_clear();
-        g_path[0] = '\0';
-        ct_set_error("Error while reading config.toml.");
-        return -1;
-    }
-
-    fclose(fp);
-    g_loaded = 1;
-    return 0;
-}
-
 int CT_CONFIG_CALL
 ct_config_load_default(void)
 {
@@ -818,457 +219,127 @@ ct_config_load_default(void)
     return ct_config_load_path(path);
 }
 
-static int
-ct_escape_toml_string(const char *value, char **out)
-{
-    size_t i;
-    size_t need;
-    size_t w;
-    char *text;
-    unsigned int ch;
-
-    if (value == NULL)
-        value = "";
-
-    need = 3U;
-    for (i = 0U; value[i] != '\0'; ++i) {
-        ch = (unsigned char)value[i];
-        if (ch == '"' || ch == '\\' || ch == '\n' ||
-            ch == '\r' || ch == '\t')
-            need += 2U;
-        else if (ch < 0x20U)
-            need += 6U;
-        else
-            ++need;
-    }
-
-    text = (char *)malloc(need);
-    if (text == NULL)
-        return 0;
-
-    w = 0U;
-    text[w++] = '"';
-
-    for (i = 0U; value[i] != '\0'; ++i) {
-        ch = (unsigned char)value[i];
-        if (ch == '"' || ch == '\\') {
-            text[w++] = '\\';
-            text[w++] = (char)ch;
-        } else if (ch == '\n') {
-            text[w++] = '\\';
-            text[w++] = 'n';
-        } else if (ch == '\r') {
-            text[w++] = '\\';
-            text[w++] = 'r';
-        } else if (ch == '\t') {
-            text[w++] = '\\';
-            text[w++] = 't';
-        } else if (ch < 0x20U) {
-            sprintf(text + w, "\\u%04X", ch);
-            w += 6U;
-        } else {
-            text[w++] = (char)ch;
-        }
-    }
-
-    text[w++] = '"';
-    text[w] = '\0';
-    *out = text;
-    return 1;
-}
-
-static int
-ct_unescape_toml_string(const char *raw, char *out, int out_size)
-{
-    size_t i;
-    size_t w;
-    size_t n;
-    int quote;
-    int ch;
-
-    if (raw == NULL || out == NULL || out_size <= 0)
-        return 0;
-
-    n = strlen(raw);
-    if (n < 2U)
-        return 0;
-
-    quote = (unsigned char)raw[0];
-    if ((quote != '"' && quote != '\'') || raw[n - 1U] != quote)
-        return 0;
-
-    w = 0U;
-    for (i = 1U; i + 1U < n; ++i) {
-        ch = (unsigned char)raw[i];
-
-        if (quote == '\'') {
-            if (w + 1U >= (size_t)out_size)
-                break;
-            out[w++] = (char)ch;
-            continue;
-        }
-
-        if (ch == '\\' && i + 2U < n) {
-            ++i;
-            ch = (unsigned char)raw[i];
-            if (ch == 'n')
-                ch = '\n';
-            else if (ch == 'r')
-                ch = '\r';
-            else if (ch == 't')
-                ch = '\t';
-            else if (ch == '"' || ch == '\\') {
-            } else {
-                return 0;
-            }
-        }
-
-        if (w + 1U >= (size_t)out_size)
-            break;
-        out[w++] = (char)ch;
-    }
-
-    out[w] = '\0';
-    return 1;
-}
-
-static int
-ct_valid_name(const char *name, int allow_empty)
-{
-    size_t i;
-
-    if (name == NULL)
-        return allow_empty;
-
-    if (name[0] == '\0')
-        return allow_empty;
-
-    for (i = 0U; name[i] != '\0'; ++i) {
-        if (!ct_is_name_char((unsigned char)name[i]))
-            return 0;
-    }
-    return 1;
-}
 
 int CT_CONFIG_CALL
-ct_config_get_raw(const char *section,
-                  const char *key,
-                  char *out,
-                  int out_size)
+ct_config_load_path(const char *path)
 {
-    if (!g_loaded)
-        return 0;
-    return ct_get_raw_internal(section, key, out, out_size);
-}
-
-int CT_CONFIG_CALL
-ct_config_get_string(const char *section,
-                     const char *key,
-                     const char *default_value,
-                     char *out,
-                     int out_size)
-{
-    char raw[4096];
-
-    if (out == NULL || out_size <= 0)
-        return 0;
-
-    if (!g_loaded ||
-        !ct_get_raw_internal(section, key, raw, sizeof(raw)) ||
-        !ct_unescape_toml_string(raw, out, out_size)) {
-        j_str_copy(out, out_size > 0 ? (size_t)out_size : 0U, default_value == NULL ? "" : default_value);
-        return 0;
-    }
-
-    return 1;
-}
-
-int CT_CONFIG_CALL
-ct_config_get_int(const char *section,
-                  const char *key,
-                  long default_value,
-                  long *out_value)
-{
-    char raw[256];
-    char *end;
-    long value;
-
-    if (out_value == NULL)
-        return 0;
-
-    if (!g_loaded ||
-        !ct_get_raw_internal(section, key, raw, sizeof(raw))) {
-        *out_value = default_value;
-        return 0;
-    }
-
-    value = strtol(raw, &end, 0);
-    while (*end != '\0' && isspace((unsigned char)*end))
-        ++end;
-
-    if (end == raw || *end != '\0') {
-        *out_value = default_value;
-        return 0;
-    }
-
-    *out_value = value;
-    return 1;
-}
-
-int CT_CONFIG_CALL
-ct_config_get_bool(const char *section,
-                   const char *key,
-                   int default_value,
-                   int *out_value)
-{
-    char raw[64];
-
-    if (out_value == NULL)
-        return 0;
-
-    if (!g_loaded ||
-        !ct_get_raw_internal(section, key, raw, sizeof(raw))) {
-        *out_value = default_value ? 1 : 0;
-        return 0;
-    }
-
-    if (j_ascii_stricmp(raw, "true") == 0) {
-        *out_value = 1;
-        return 1;
-    }
-    if (j_ascii_stricmp(raw, "false") == 0) {
-        *out_value = 0;
-        return 1;
-    }
-
-    *out_value = default_value ? 1 : 0;
-    return 0;
-}
-
-static int
-ct_set_raw_internal(const char *section,
-                    const char *key,
-                    const char *toml_value)
-{
-    size_t index;
-    size_t section_end;
-    int found;
-    size_t need;
-    char *line;
-    char header[512];
-
-    if (!g_loaded) {
-        ct_set_error("Configuration has not been loaded.");
-        return -1;
-    }
-
-    if (!ct_valid_name(section, 1) ||
-        !ct_valid_name(key, 0) ||
-        toml_value == NULL ||
-        strchr(toml_value, '\r') != NULL ||
-        strchr(toml_value, '\n') != NULL) {
-        ct_set_error("Invalid TOML section, key, or value.");
-        return -1;
-    }
-
-    need = strlen(key) + strlen(toml_value) + 4U;
-    line = (char *)malloc(need);
-    if (line == NULL) {
-        ct_set_error("Out of memory while updating configuration.");
-        return -1;
-    }
-
-    sprintf(line, "%s = %s", key, toml_value);
-
-    found = ct_find_key(section, key, &index, &section_end);
-    if (found == 1) {
-        if (!ct_store_replace(index, line)) {
-            free(line);
-            ct_set_error("Out of memory while updating configuration.");
-            return -1;
-        }
-        free(line);
-        return 0;
-    }
-
-    if (found == -1) {
-        if (!ct_store_insert(section_end, line)) {
-            free(line);
-            ct_set_error("Out of memory while updating configuration.");
-            return -1;
-        }
-        free(line);
-        return 0;
-    }
-
-    if (g_store.count != 0U &&
-        g_store.line[g_store.count - 1U][0] != '\0') {
-        if (!ct_store_append("")) {
-            free(line);
-            ct_set_error("Out of memory while updating configuration.");
-            return -1;
-        }
-    }
-
-    if (section != NULL && section[0] != '\0') {
-        if (strlen(section) + 3U > sizeof(header)) {
-            free(line);
-            ct_set_error("TOML section name is too long.");
-            return -1;
-        }
-        sprintf(header, "[%s]", section);
-        if (!ct_store_append(header)) {
-            free(line);
-            ct_set_error("Out of memory while updating configuration.");
-            return -1;
-        }
-    }
-
-    if (!ct_store_append(line)) {
-        free(line);
-        ct_set_error("Out of memory while updating configuration.");
-        return -1;
-    }
-
-    free(line);
-    return 0;
-}
-
-int CT_CONFIG_CALL
-ct_config_set_raw(const char *section,
-                  const char *key,
-                  const char *toml_value)
-{
-    return ct_set_raw_internal(section, key, toml_value);
-}
-
-int CT_CONFIG_CALL
-ct_config_set_string(const char *section,
-                     const char *key,
-                     const char *value)
-{
-    char *escaped;
-    int rc;
-
-    escaped = NULL;
-    if (!ct_escape_toml_string(value, &escaped)) {
-        ct_set_error("Out of memory while escaping TOML string.");
-        return -1;
-    }
-
-    rc = ct_set_raw_internal(section, key, escaped);
-    free(escaped);
-    return rc;
-}
-
-int CT_CONFIG_CALL
-ct_config_set_int(const char *section,
-                  const char *key,
-                  long value)
-{
-    char raw[64];
-
-    sprintf(raw, "%ld", value);
-    return ct_set_raw_internal(section, key, raw);
-}
-
-int CT_CONFIG_CALL
-ct_config_set_bool(const char *section,
-                   const char *key,
-                   int value)
-{
-    return ct_set_raw_internal(section,
-                               key,
-                               value ? "true" : "false");
+    g_path_error[0] = '\0';
+    return j_config_load_path(path);
 }
 
 int CT_CONFIG_CALL
 ct_config_save(void)
 {
-    char temp_path[CT_PATH_CAP];
-    char pid_suffix[32];
-    FILE *fp;
-    size_t i;
-    int ok;
-    const char *line_end;
-
-    if (!g_loaded || g_path[0] == '\0') {
-        ct_set_error("Configuration has not been loaded.");
-        return -1;
-    }
-
-    sprintf(pid_suffix, ".%lu.tmp", ct_process_id());
-    if (!ct_join_path(temp_path,
-                      (int)sizeof(temp_path),
-                      g_path,
-                      "",
-                      pid_suffix)) {
-        ct_set_error("Temporary configuration path is too long.");
-        return -1;
-    }
-
-    fp = ct_fopen_path(temp_path, "wb");
-    if (fp == NULL) {
-        ct_set_error("Unable to open temporary config.toml for writing.");
-        return -1;
-    }
-
-#ifdef _WIN32
-    line_end = "\r\n";
-#else
-    line_end = "\n";
-#endif
-
-    ok = 1;
-    for (i = 0U; i < g_store.count; ++i) {
-        if (fputs(g_store.line[i], fp) == EOF ||
-            fputs(line_end, fp) == EOF) {
-            ok = 0;
-            break;
-        }
-    }
-
-    if (fflush(fp) != 0)
-        ok = 0;
-    if (fclose(fp) != 0)
-        ok = 0;
-
-    if (!ok) {
-        ct_remove_path(temp_path);
-        ct_set_error("Failed while writing config.toml.");
-        return -1;
-    }
-
-    if (!ct_replace_path(temp_path, g_path)) {
-        ct_remove_path(temp_path);
-        ct_set_error("Unable to atomically replace config.toml.");
-        return -1;
-    }
-
-    ct_set_error("");
-    return 0;
+    g_path_error[0] = '\0';
+    return j_config_save();
 }
 
 void CT_CONFIG_CALL
 ct_config_close(void)
 {
-    ct_store_clear();
-    g_loaded = 0;
-    g_path[0] = '\0';
-    ct_set_error("");
+    g_path_error[0] = '\0';
+    j_config_close();
 }
 
 int CT_CONFIG_CALL
-ct_config_get_path(char *out, int out_size)
+ct_config_get_string(
+    const char *section,
+    const char *key,
+    const char *default_value,
+    char *out,
+    int out_size)
 {
-    if (!g_loaded || g_path[0] == '\0')
-        return 0;
-
-    return j_str_copy(out, out_size > 0 ? (size_t)out_size : 0U, g_path);
+    g_path_error[0] = '\0';
+    return j_config_get_string(section, key, default_value, out, out_size);
 }
 
 int CT_CONFIG_CALL
-ct_config_get_last_error(char *out, int out_size)
+ct_config_get_int(
+    const char *section,
+    const char *key,
+    long default_value,
+    long *out_value)
 {
-    return j_str_copy(out, out_size > 0 ? (size_t)out_size : 0U, g_last_error);
+    g_path_error[0] = '\0';
+    return j_config_get_int(section, key, default_value, out_value);
+}
+
+int CT_CONFIG_CALL
+ct_config_get_bool(
+    const char *section,
+    const char *key,
+    int default_value,
+    int *out_value)
+{
+    g_path_error[0] = '\0';
+    return j_config_get_bool(section, key, default_value, out_value);
+}
+
+int CT_CONFIG_CALL
+ct_config_get_raw(
+    const char *section,
+    const char *key,
+    char *out,
+    int out_size)
+{
+    g_path_error[0] = '\0';
+    return j_config_get_raw(section, key, out, out_size);
+}
+
+int CT_CONFIG_CALL
+ct_config_set_string(
+    const char *section,
+    const char *key,
+    const char *value)
+{
+    g_path_error[0] = '\0';
+    return j_config_set_string(section, key, value);
+}
+
+int CT_CONFIG_CALL
+ct_config_set_int(
+    const char *section,
+    const char *key,
+    long value)
+{
+    g_path_error[0] = '\0';
+    return j_config_set_int(section, key, value);
+}
+
+int CT_CONFIG_CALL
+ct_config_set_bool(
+    const char *section,
+    const char *key,
+    int value)
+{
+    g_path_error[0] = '\0';
+    return j_config_set_bool(section, key, value);
+}
+
+int CT_CONFIG_CALL
+ct_config_set_raw(
+    const char *section,
+    const char *key,
+    const char *toml_value)
+{
+    g_path_error[0] = '\0';
+    return j_config_set_raw(section, key, toml_value);
+}
+
+int CT_CONFIG_CALL
+ct_config_get_path(
+    char *out,
+    int out_size)
+{
+    return j_config_get_path(out, out_size);
+}
+
+int CT_CONFIG_CALL
+ct_config_get_last_error(
+    char *out,
+    int out_size)
+{
+    if (g_path_error[0] != '\0')
+        return j_str_copy(out, out_size > 0 ? (size_t)out_size : 0U, g_path_error);
+    return j_config_get_last_error(out, out_size);
 }

@@ -8,6 +8,8 @@ on:
       - 'build.bat'
       - 'src/windows/win-api/**'
       - 'src/core/**'
+      - 'errs-lib'
+      - '.gitmodules'
       - 'src/windows/native/**'
       - '.github/workflows/winapi-no-icon.yml'
   pull_request:
@@ -15,6 +17,8 @@ on:
       - 'build.bat'
       - 'src/windows/win-api/**'
       - 'src/core/**'
+      - 'errs-lib'
+      - '.gitmodules'
       - 'src/windows/native/**'
       - '.github/workflows/winapi-no-icon.yml'
 
@@ -27,6 +31,8 @@ jobs:
         mode: [win-api-no-icon, win-api-tiny-no-icon, win-api-clang-no-icon]
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Build Windows x86 without icon
         shell: cmd
         run: build.bat ${{ matrix.mode }}

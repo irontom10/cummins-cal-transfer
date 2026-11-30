@@ -10,17 +10,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Compile and run C89 calibration protocol tests
         shell: bash
         run: |
           mkdir -p build/tests
-          cc -std=c89 -Wall -Wextra -pedantic -Isrc/core \
+          cc -std=c89 -Wall -Wextra -pedantic -Isrc/core -Ierrs-lib/include \
             tests/clip_cal_protocol_test.c \
             src/core/clip_cal.c \
-            src/core/j_endian.c \
+            errs-lib/src/j_endian.c \
             src/core/xcal_crc.c \
-            src/core/j_string.c \
-            src/core/ct_platform.c \
+            errs-lib/src/j_string.c \
+            src/core/ct_platform.c errs-lib/src/j_time.c \
             -o build/tests/clip_cal_protocol_test
           build/tests/clip_cal_protocol_test
 
@@ -29,6 +31,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Build experimental WinAPI x86 executable
         shell: cmd
         run: build.bat
