@@ -13,6 +13,10 @@ endif()
 
 set(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(CORE "${REPO_ROOT}/src/core")
+set(ERRS_LIB "${REPO_ROOT}/errs-lib")
+if(NOT EXISTS "${ERRS_LIB}/include/j_string.h")
+    message(FATAL_ERROR "Initialize errs-lib: git submodule update --init --recursive")
+endif()
 set(WIN_NATIVE "${REPO_ROOT}/src/windows/native")
 
 find_package(raylib 5.5 QUIET)
@@ -38,10 +42,13 @@ add_executable(CalibrationTransferRaylib WIN32
     "${CORE}/echo_transfer.c"
     "${CORE}/clip_crypto.c"
     "${CORE}/clip_cal.c"
-    "${CORE}/j_endian.c"
+    "${ERRS_LIB}/src/j_endian.c"
     "${CORE}/xcal_crc.c"
     "${CORE}/config_store.c"
-    "${CORE}/j_string.c"
+    "${ERRS_LIB}/src/j_string.c"
+    "${ERRS_LIB}/src/j_config.c"
+    "${ERRS_LIB}/src/j_int.c"
+    "${ERRS_LIB}/src/j_time.c"
 )
 set_target_properties(CalibrationTransferRaylib PROPERTIES
     C_STANDARD 90
@@ -50,7 +57,7 @@ set_target_properties(CalibrationTransferRaylib PROPERTIES
     OUTPUT_NAME "CalibrationTransferRaylib"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/app")
 target_include_directories(CalibrationTransferRaylib PRIVATE
-    "${CORE}" "${WIN_NATIVE}" "${CMAKE_CURRENT_LIST_DIR}")
+    "${CORE}" "${ERRS_LIB}/include" "${WIN_NATIVE}" "${CMAKE_CURRENT_LIST_DIR}")
 target_compile_definitions(CalibrationTransferRaylib PRIVATE
     _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(CalibrationTransferRaylib PRIVATE

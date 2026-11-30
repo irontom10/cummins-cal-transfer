@@ -7,6 +7,11 @@ cd /d "%~dp0"
 
 set "ROOT=%CD%"
 set "SRC_CORE=%ROOT%\src\core"
+set "ERRS_LIB=%ROOT%\errs-lib"
+if not exist "%ERRS_LIB%\include\j_string.h" (
+    echo ERROR: Initialize errs-lib with git submodule update --init --recursive.
+    goto :fail
+)
 set "SRC_WIN_NATIVE=%ROOT%\src\windows\native"
 set "SRC_WIN_API=%ROOT%\src\windows\win-api"
 set "BUILD=%ROOT%\build\x64"
@@ -77,19 +82,22 @@ pushd "%OBJ%"
 echo [x64] Compiling optimized native WinAPI and RP1210 core...
 clang-cl /nologo --target=x86_64-pc-windows-msvc /W3 /clang:-Oz /clang:-flto=full /Gy /Gw /GF /MD /TC ^
     /D_CRT_SECURE_NO_WARNINGS ^
-    /I"%SRC_CORE%" /I"%SRC_WIN_NATIVE%" /c ^
+    /I"%SRC_CORE%" /I"%ERRS_LIB%\include" /I"%SRC_WIN_NATIVE%" /c ^
     "%SRC_WIN_NATIVE%\rp1210scan.c" ^
     "%SRC_WIN_NATIVE%\rp1210_transport.c" ^
     "%SRC_CORE%\j1939_transport.c" ^
     "%SRC_CORE%\ct_platform.c" ^
+    "%ERRS_LIB%\src\j_time.c" ^
     "%SRC_CORE%\clip_transfer.c" ^
     "%SRC_CORE%\echo_transfer.c" ^
     "%SRC_CORE%\clip_crypto.c" ^
     "%SRC_CORE%\clip_cal.c" ^
-    "%SRC_CORE%\j_endian.c" ^
+    "%ERRS_LIB%\src\j_endian.c" ^
     "%SRC_CORE%\xcal_crc.c" ^
     "%SRC_CORE%\config_store.c" ^
-    "%SRC_CORE%\j_string.c" ^
+    "%ERRS_LIB%\src\j_config.c" ^
+    "%ERRS_LIB%\src\j_int.c" ^
+    "%ERRS_LIB%\src\j_string.c" ^
     "%SRC_WIN_API%\main.c"
 if errorlevel 1 goto :fail_from_obj
 
@@ -99,8 +107,8 @@ lld-link /nologo /MACHINE:X64 /SUBSYSTEM:WINDOWS ^
     /OUT:"%APP%\CalibrationTransfer.exe" ^
     main.obj ^
     rp1210scan.obj rp1210_transport.obj j1939_transport.obj ^
-    ct_platform.obj clip_transfer.obj echo_transfer.obj ^
-    clip_crypto.obj clip_cal.obj j_endian.obj xcal_crc.obj config_store.obj j_string.obj ^
+    ct_platform.obj j_time.obj clip_transfer.obj echo_transfer.obj ^
+    clip_crypto.obj clip_cal.obj j_endian.obj xcal_crc.obj config_store.obj j_config.obj j_int.obj j_string.obj ^
     kernel32.lib user32.lib gdi32.lib comctl32.lib comdlg32.lib
 if errorlevel 1 goto :fail_from_obj
 

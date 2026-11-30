@@ -7,6 +7,8 @@ on:
     paths:
       - 'build.bat'
       - 'src/core/**'
+      - 'errs-lib'
+      - '.gitmodules'
       - 'src/windows/win-api/**'
       - 'src/windows/native/**'
       - 'src/windows/tools/compact-icon.ps1'
@@ -15,6 +17,8 @@ on:
     paths:
       - 'build.bat'
       - 'src/core/**'
+      - 'errs-lib'
+      - '.gitmodules'
       - 'src/windows/win-api/**'
       - 'src/windows/native/**'
       - 'src/windows/tools/compact-icon.ps1'
@@ -25,6 +29,8 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Build minimal runtime-linked WinAPI x86
         shell: cmd
         run: build.bat win-api-tiny

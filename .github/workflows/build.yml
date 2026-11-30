@@ -13,44 +13,49 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Build and run native protocol tests
         shell: bash
         run: |
           mkdir -p build/tests
 
-          cc -std=c89 -Wall -Wextra -pedantic -Isrc/core \
+          cc -std=c89 -Wall -Wextra -pedantic -Isrc/core -Ierrs-lib/include \
             tests/clip_cal_protocol_test.c \
             src/core/clip_cal.c \
-            src/core/j_endian.c \
+            errs-lib/src/j_endian.c \
             src/core/xcal_crc.c \
-            src/core/j_string.c \
-            src/core/ct_platform.c \
+            errs-lib/src/j_string.c \
+            src/core/ct_platform.c errs-lib/src/j_time.c \
             -o build/tests/clip_cal_protocol_test
 
-          cc -std=c89 -Wall -Wextra -pedantic -Isrc/core \
+          cc -std=c89 -Wall -Wextra -pedantic -Isrc/core -Ierrs-lib/include \
             tests/j1939_transport_test.c \
             src/core/j1939_transport.c \
-            src/core/ct_platform.c \
+            src/core/ct_platform.c errs-lib/src/j_time.c \
             -o build/tests/j1939_transport_test
 
-          cc -std=c89 -Wall -Wextra -pedantic -Isrc/core \
+          cc -std=c89 -Wall -Wextra -pedantic -Isrc/core -Ierrs-lib/include \
             tests/clip_secure_seed_test.c \
             src/core/clip_crypto.c \
-            src/core/j_endian.c \
+            errs-lib/src/j_endian.c \
             -o build/tests/clip_secure_seed_test
 
-          cc -std=c89 -Wall -Wextra -Werror -pedantic -Isrc/core \
-            tests/j_endian_test.c src/core/j_endian.c \
+          cc -std=c89 -Wall -Wextra -Werror -pedantic -Isrc/core -Ierrs-lib/include \
+            tests/j_endian_test.c errs-lib/src/j_endian.c \
             -o build/tests/j_endian_test
 
-          cc -std=c89 -Wall -Wextra -Werror -pedantic -Isrc/core \
-            tests/j_string_test.c src/core/j_string.c \
+          cc -std=c89 -Wall -Wextra -Werror -pedantic -Isrc/core -Ierrs-lib/include \
+            tests/j_string_test.c errs-lib/src/j_string.c \
             -o build/tests/j_string_test
 
-          cc -std=c89 -Wall -Wextra -Werror -pedantic -Isrc/core \
-            -c src/core/config_store.c -o build/tests/config_store.o
+          cc -std=c89 -Wall -Wextra -Werror -pedantic -Isrc/core -Ierrs-lib/include \
+            tests/config_store_test.c src/core/config_store.c \
+            errs-lib/src/j_config.c errs-lib/src/j_int.c errs-lib/src/j_string.c \
+            -o build/tests/config_store_test
 
+          build/tests/config_store_test
           build/tests/j_string_test
           build/tests/j_endian_test
           build/tests/clip_cal_protocol_test
@@ -63,6 +68,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Build default LLVM x86 WinAPI
         shell: cmd
@@ -88,6 +95,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Build native LLVM x64 WinAPI
         shell: cmd
@@ -124,6 +133,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Set up Java 17
         uses: actions/setup-java@v5
@@ -199,6 +210,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Download Windows build
         uses: actions/download-artifact@v4
