@@ -78,51 +78,23 @@ if errorlevel 1 goto :fail
 pushd "%OBJ%"
 if errorlevel 1 goto :fail
 echo [1/3] Compiling native WinAPI and shared C89 core...
-cl /nologo /W3 /O1 /GL /Gy /Gw /GF /MT /TC /D_CRT_SECURE_NO_WARNINGS ^
-    /I"%SRC_CORE%" /I"%ERRS_LIB%\include" /I"%SRC_WIN_NATIVE%" /c ^
-"%SRC_WIN_NATIVE%\rp1210scan.c" ^
-"%SRC_WIN_NATIVE%\rp1210_transport.c" ^
-"%SRC_CORE%\j1939_transport.c" ^
-"%SRC_CORE%\ct_platform.c" ^
-"%ERRS_LIB%\src\j_time.c" ^
-"%SRC_CORE%\clip_transfer.c" ^
-"%SRC_CORE%\echo_transfer.c" ^
-"%SRC_CORE%\clip_crypto.c" ^
-"%SRC_CORE%\clip_cal.c" ^
-"%ERRS_LIB%\src\j_endian.c" ^
-"%SRC_CORE%\xcal_crc.c" ^
-"%SRC_CORE%\config_store.c" ^
-"%ERRS_LIB%\src\j_config.c" ^
-"%ERRS_LIB%\src\j_int.c" ^
-"%ERRS_LIB%\src\j_string.c" ^
-"%SRC_WIN_API%\main.c"
+cl /nologo /W3 /O1 /GL /Gy /Gw /GF /MT /TC /D_CRT_SECURE_NO_WARNINGS /I"%SRC_CORE%" /I"%ERRS_LIB%\include" /I"%SRC_WIN_NATIVE%" /c "%SRC_WIN_NATIVE%\rp1210scan.c" "%SRC_WIN_NATIVE%\rp1210_transport.c" "%SRC_CORE%\j1939_transport.c" "%SRC_CORE%\ct_platform.c" "%ERRS_LIB%\src\j_time.c" "%SRC_CORE%\clip_transfer.c" "%SRC_CORE%\echo_transfer.c" "%SRC_CORE%\clip_crypto.c" "%SRC_CORE%\clip_cal.c" "%ERRS_LIB%\src\j_endian.c" "%SRC_CORE%\xcal_crc.c" "%SRC_CORE%\config_store.c" "%ERRS_LIB%\src\j_config.c" "%ERRS_LIB%\src\j_int.c" "%ERRS_LIB%\src\j_string.c" "%SRC_WIN_API%\main.c"
 if errorlevel 1 goto :fail_from_obj
 
 echo [2/3] Building resources and linking WinAPI executable...
-powershell.exe -NoProfile -ExecutionPolicy Bypass ^
-    -File "%SRC_WIN_TOOLS%\compact-icon.ps1" ^
-    -InputPath "%SRC_WINDOWS%\caltool.ico" ^
-    -OutputPath "%OBJ%\compact.ico"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SRC_WIN_TOOLS%\compact-icon.ps1" -InputPath "%SRC_WINDOWS%\caltool.ico" -OutputPath "%OBJ%\compact.ico"
 if errorlevel 1 goto :fail_from_obj
 
 > "%OBJ%\win_api.rc" echo 101 ICON "compact.ico"
 rc /nologo /I "%OBJ%" /fo "%OBJ%\win_api.res" "%OBJ%\win_api.rc"
 if errorlevel 1 goto :fail_from_obj
-link /nologo /MACHINE:X86 /SUBSYSTEM:WINDOWS ^
-    /LTCG /OPT:REF /OPT:ICF /INCREMENTAL:NO /DYNAMICBASE /NXCOMPAT ^
-    /OUT:"%APP%\CalibrationTransfer.exe" ^
-main.obj %WINAPI_RESOURCE% ^
-rp1210scan.obj rp1210_transport.obj j1939_transport.obj ^
-ct_platform.obj j_time.obj clip_transfer.obj echo_transfer.obj ^
-clip_crypto.obj clip_cal.obj j_endian.obj xcal_crc.obj config_store.obj j_config.obj j_int.obj j_string.obj ^
-kernel32.lib user32.lib gdi32.lib comctl32.lib comdlg32.lib
+link /nologo /MACHINE:X86 /SUBSYSTEM:WINDOWS /LTCG /OPT:REF /OPT:ICF /INCREMENTAL:NO /DYNAMICBASE /NXCOMPAT /OUT:"%APP%\CalibrationTransfer.exe" main.obj %WINAPI_RESOURCE% rp1210scan.obj rp1210_transport.obj j1939_transport.obj ct_platform.obj j_time.obj clip_transfer.obj echo_transfer.obj clip_crypto.obj clip_cal.obj j_endian.obj xcal_crc.obj config_store.obj j_config.obj j_int.obj j_string.obj kernel32.lib user32.lib gdi32.lib comctl32.lib comdlg32.lib
 if errorlevel 1 goto :fail_from_obj
 
 echo [3/3] Building CRC utility...
 cl /nologo /W3 /O1 /GL /MT /TC /D_CRT_SECURE_NO_WARNINGS /I"%SRC_CORE%" /I"%ERRS_LIB%\include" /c "%SRC_WIN_TOOLS%\crc_call.c"
 if errorlevel 1 goto :fail_from_obj
-link /nologo /MACHINE:X86 /LTCG /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT ^
-    /OUT:"%TOOLS%\crc_call.exe" crc_call.obj xcal_crc.obj j_string.obj
+link /nologo /MACHINE:X86 /LTCG /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /OUT:"%TOOLS%\crc_call.exe" crc_call.obj xcal_crc.obj j_string.obj
 if errorlevel 1 goto :fail_from_obj
 
 popd
