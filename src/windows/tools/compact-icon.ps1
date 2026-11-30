@@ -1,7 +1,7 @@
 # Compact the existing multi-resolution icon *for the native WinAPI EXE only*.
 # Preserve the original PNG bytes in the retained frames. No image resampling.
 # Retain 16, 32, 48 and 128px widths for taskbar, titlebar and Explorer.
-# The source .ico and the default Windows DLL/resource builds are untouched.
+# The source .ico is untouched.
 param(
     [Parameter(Mandatory = $true)][string]$InputPath,
     [Parameter(Mandatory = $true)][string]$OutputPath

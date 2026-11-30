@@ -9,7 +9,6 @@
 #include <errno.h>
 #include <sys/stat.h>
 #endif
-#define CT_CONFIG_EXPORTS
 #include "config_store.h"
 #include "j_config.h"
 #include "j_string.h"

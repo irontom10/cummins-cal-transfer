@@ -71,60 +71,30 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Build default LLVM x86 WinAPI
+      - name: Build native static-CRT x86 WinAPI
         shell: cmd
         run: build.bat
 
-      - name: Verify default executable size
+      - name: Verify native x86 executable
         shell: pwsh
         run: |
-          $exe = Get-Item 'build/app/CalibrationTransfer.exe'
-          Write-Host ("Default WinAPI EXE: {0:N0} bytes" -f $exe.Length)
-          if ($exe.Length -gt 102400) { throw "Default EXE should be the compact LLVM x86 build (under 100 KiB)." }
+          $path = 'build/app/CalibrationTransfer.exe'
+          $bytes = [System.IO.File]::ReadAllBytes($path)
+          if ($bytes.Length -lt 256) { throw 'Missing/invalid x86 executable.' }
+          $offset = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ($offset -lt 0x40 -or $offset + 26 -gt $bytes.Length) { throw 'Invalid PE header.' }
+          if ([BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or
+              [BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x14c -or
+              [BitConverter]::ToUInt16($bytes, $offset + 24) -ne 0x10b) {
+            throw 'Expected PE32 x86 executable.'
+          }
+          Write-Host ("Native WinAPI EXE: {0:N0} bytes" -f $bytes.Length)
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
           name: windows-x86
           path: build/app/CalibrationTransfer.exe
-          if-no-files-found: error
-
-  windows-x64:
-    runs-on: windows-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Build native LLVM x64 WinAPI
-        shell: cmd
-        run: build-x64.bat
-
-      - name: Verify PE32+ x64 executable
-        shell: pwsh
-        run: |
-          $path = 'build/x64/app/CalibrationTransfer.exe'
-          $bytes = [System.IO.File]::ReadAllBytes($path)
-          if ($bytes.Length -lt 256) { throw 'Missing/invalid x64 executable.' }
-          $offset = [BitConverter]::ToInt32($bytes, 0x3c)
-          if ($offset -lt 0x40 -or $offset + 26 -gt $bytes.Length) {
-            throw 'Invalid PE header offset.'
-          }
-          $signature = [BitConverter]::ToUInt32($bytes, $offset)
-          $machine = [BitConverter]::ToUInt16($bytes, $offset + 4)
-          $magic = [BitConverter]::ToUInt16($bytes, $offset + 24)
-          if ($signature -ne 0x4550 -or $machine -ne 0x8664 -or $magic -ne 0x20b) {
-            throw ('Expected PE32+ AMD64; got signature={0:X} machine={1:X} magic={2:X}' -f $signature, $machine, $magic)
-          }
-          Write-Host ("Verified PE32+ x64 binary: {0:N0} bytes" -f $bytes.Length)
-
-      - name: Upload Windows x64 build
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-x64
-          path: build/x64/app/CalibrationTransfer.exe
           if-no-files-found: error
 
   android:
@@ -201,7 +171,6 @@ jobs:
     needs:
       - protocol-tests
       - windows-x86
-      - windows-x64
       - android
     runs-on: ubuntu-latest
     permissions:
@@ -219,12 +188,6 @@ jobs:
           name: windows-x86
           path: latest-input/windows
 
-      - name: Download Windows x64 build
-        uses: actions/download-artifact@v4
-        with:
-          name: windows-x64
-          path: latest-input/windows-x64
-
       - name: Download Android build
         uses: actions/download-artifact@v4
         with:
@@ -237,13 +200,8 @@ jobs:
           rm -rf builds/latest
           mkdir -p builds/latest
 
-          # The default LLVM x86 EXE is small enough to commit directly.
-          # The file here is the actual runnable binary, not a ZIP wrapper.
           cp latest-input/windows/CalibrationTransfer.exe \
             builds/latest/CalibrationTransfer-win-x86.exe
-
-          cp latest-input/windows-x64/CalibrationTransfer.exe \
-            builds/latest/CalibrationTransfer-win-x64.exe
 
           cp latest-input/android/app-debug.apk \
             builds/latest/CalibrationTransfer-android.apk
@@ -252,8 +210,6 @@ jobs:
             cd builds/latest
             sha256sum CalibrationTransfer-win-x86.exe \
               > CalibrationTransfer-win-x86.exe.sha256
-            sha256sum CalibrationTransfer-win-x64.exe \
-              > CalibrationTransfer-win-x64.exe.sha256
             sha256sum CalibrationTransfer-android.apk \
               > CalibrationTransfer-android.apk.sha256
           )
