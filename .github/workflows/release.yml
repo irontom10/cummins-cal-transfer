@@ -12,6 +12,11 @@ permissions:
   packages: read
 
 jobs:
+  ikos-core:
+    uses: ./.github/workflows/ikos.yml
+    permissions:
+      contents: read
+
   windows-x86-release:
     runs-on: windows-latest
 
@@ -168,6 +173,7 @@ jobs:
 
   publish-release:
     needs:
+      - ikos-core
       - windows-x86-release
       - android-release
     runs-on: ubuntu-latest
