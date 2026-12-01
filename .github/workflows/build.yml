@@ -7,6 +7,11 @@ on:
   pull_request:
 
 jobs:
+  ikos-core:
+    uses: ./.github/workflows/ikos.yml
+    permissions:
+      contents: read
+
   protocol-tests:
     runs-on: ubuntu-latest
 
@@ -169,6 +174,7 @@ jobs:
   publish-latest:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs:
+      - ikos-core
       - protocol-tests
       - windows-x86
       - android
