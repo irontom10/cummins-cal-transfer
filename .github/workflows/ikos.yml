@@ -1,0 +1,48 @@
+name: IKOS core analysis
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install IKOS build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-14 llvm-14 llvm-14-dev llvm-14-tools \
+            cmake ninja-build g++ libboost-dev libboost-filesystem-dev \
+            libboost-thread-dev libboost-test-dev libgmp-dev libmpfr-dev libsqlite3-dev \
+            libtbb-dev zlib1g-dev libedit-dev libffi-dev python3
+      - name: Build IKOS 3.5 with LLVM 14
+        run: |
+          git clone --depth 1 --branch v3.5 https://github.com/NASA-SW-VnV/ikos.git "$RUNNER_TEMP/ikos-src"
+          cmake -S "$RUNNER_TEMP/ikos-src" -B "$RUNNER_TEMP/ikos-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ikos" \
+            -DLLVM_CONFIG_EXECUTABLE=/usr/bin/llvm-config-14 \
+            -DCLANG_EXECUTABLE=/usr/bin/clang-14 \
+            -DCLANGXX_EXECUTABLE=/usr/bin/clang++-14
+          cmake --build "$RUNNER_TEMP/ikos-build" --parallel 2
+          cmake --install "$RUNNER_TEMP/ikos-build"
+          echo "$RUNNER_TEMP/ikos/bin" >> "$GITHUB_PATH"
+      - name: Analyze shared C core
+        run: bash scripts/ikos-core.sh
+      - name: Preserve IKOS reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ikos-core-report
+          path: |
+            build/ikos/core.db
+            build/ikos/core.log
+            build/ikos/entry-points.txt
+          if-no-files-found: warn

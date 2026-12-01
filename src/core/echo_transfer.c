@@ -10,6 +10,7 @@
  * C89 source.
  */
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,7 @@ struct echo_range {
 
 struct echo_image {
     unsigned int range_count;
+    unsigned char *storage; /* sole owner; range data pointers are slices */
     struct echo_range ranges[ECHO_MAX_RANGES];
 };
 
@@ -291,7 +293,7 @@ read_descriptor(const echo_io *io, struct echo_image *image)
     if (io == NULL || image == NULL)
         return ECHO_TRANSFER_ERR_ARGUMENT;
 
-    memset(image, 0, sizeof(*image));
+    image->range_count = 0U;
 
     rc = read_parameter(io,
                         ECHO_DESCRIPTOR_ID,
@@ -492,20 +494,41 @@ static int
 allocate_image(struct echo_image *image)
 {
     unsigned int i;
-    size_t len;
+    unsigned long total;
+    unsigned long len;
+    size_t offset;
 
-    if (image == NULL)
+    if (image == NULL || image->storage != NULL ||
+        image->range_count == 0U ||
+        image->range_count > ECHO_MAX_RANGES)
         return ECHO_TRANSFER_ERR_ARGUMENT;
 
+    /* Validate the complete size before taking ownership of any memory. */
+    total = 0UL;
     for (i = 0U; i < image->range_count; ++i) {
-        len = (size_t)image->ranges[i].length;
-        image->ranges[i].data = (unsigned char *)malloc(len);
-        if (image->ranges[i].data == NULL) {
-            set_error("Out of memory allocating ECH/ECHO calibration image.");
-            return ECHO_TRANSFER_ERR_MEMORY;
+        len = image->ranges[i].length;
+        if (len == 0UL || len > ULONG_MAX - total) {
+            set_error("Invalid ECH/ECHO calibration image size.");
+            return ECHO_TRANSFER_ERR_PROTOCOL;
         }
+        total += len;
+    }
+    if ((size_t)total != total) {
+        set_error("ECH/ECHO calibration image exceeds addressable memory.");
+        return ECHO_TRANSFER_ERR_MEMORY;
     }
 
+    image->storage = (unsigned char *)malloc((size_t)total);
+    if (image->storage == NULL) {
+        set_error("Out of memory allocating ECH/ECHO calibration image.");
+        return ECHO_TRANSFER_ERR_MEMORY;
+    }
+
+    offset = 0U;
+    for (i = 0U; i < image->range_count; ++i) {
+        image->ranges[i].data = image->storage + offset;
+        offset += (size_t)image->ranges[i].length;
+    }
     return ECHO_TRANSFER_OK;
 }
 
@@ -517,10 +540,12 @@ free_image(struct echo_image *image)
     if (image == NULL)
         return;
 
-    for (i = 0U; i < image->range_count; ++i) {
-        free(image->ranges[i].data);
+    /* Free only the original allocation, never an interior range pointer. */
+    if (image->storage != NULL)
+        free(image->storage);
+    image->storage = NULL;
+    for (i = 0U; i < ECHO_MAX_RANGES; ++i)
         image->ranges[i].data = NULL;
-    }
 }
 
 static int
@@ -878,7 +903,7 @@ int
 echo_pull_xcal(const echo_io *io, const char *path)
 {
     struct echo_meta meta;
-    struct echo_image image;
+    struct echo_image image = {0};
     int rc;
     int opened;
 
@@ -887,7 +912,6 @@ echo_pull_xcal(const echo_io *io, const char *path)
         return ECHO_TRANSFER_ERR_ARGUMENT;
     }
 
-    memset(&image, 0, sizeof(image));
     set_error(NULL);
     opened = 0;
 

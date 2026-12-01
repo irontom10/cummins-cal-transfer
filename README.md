@@ -56,7 +56,13 @@ CRC utility: `build\tools\crc_call.exe check mycal.xcal` or `set mycal.xcal`.
 - [Upload validation](docs/upload-validation.md) — 2,287 reference requests matched byte-for-byte.
 - [Memory descriptors](docs/memory-descriptor-validation.md) · [ECH/ECHO](docs/ech-echo.md) · [CM2450E Secure CLIP](docs/cm2450e-secure-clip.md) · [Experimental CM2450A/BKK](docs/experimental-cm2450a-bkk.md).
 
-GitHub Actions builds Windows x86 and Android on normal pushes and pull requests. Version tags publish release assets.
+GitHub Actions builds Windows x86 and Android on normal pushes and pull requests. Version tags publish release assets. Both publication paths require the IKOS core analysis to pass.
+
+### Static analysis
+
+Run `bash scripts/ikos-core.sh` with IKOS 3.5 and LLVM/Clang 14 installed. The script links all shared core C sources and the production `errs-lib` utilities as LLVM bitcode, then analyzes the exported core functions as independent entry points. Reports are written to `build/ikos/` and retained as GitHub Actions artifacts, including on failure.
+
+A failed analysis, missing/empty summary, or definite unsafe check blocks publication. Warnings are retained for review but are not currently a blocking condition. Unconstrained function arguments, external calls and the Linux analysis ABI can limit precision; this is not proof of correctness for the Windows or Android frontends, vendor adapters, or hardware.
 
 ## License
 

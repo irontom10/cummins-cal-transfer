@@ -7,6 +7,11 @@ on:
   pull_request:
 
 jobs:
+  ikos-core:
+    uses: ./.github/workflows/ikos.yml
+    permissions:
+      contents: read
+
   protocol-tests:
     runs-on: ubuntu-latest
 
@@ -55,6 +60,12 @@ jobs:
             errs-lib/src/j_config.c errs-lib/src/j_int.c errs-lib/src/j_string.c \
             -o build/tests/config_store_test
 
+          cc -std=c89 -Wall -Wextra -pedantic -Isrc/core -Ierrs-lib/include \
+            tests/echo_image_test.c src/core/xcal_crc.c \
+            src/core/ct_platform.c errs-lib/src/j_time.c errs-lib/src/j_string.c \
+            -o build/tests/echo_image_test
+
+          build/tests/echo_image_test
           build/tests/config_store_test
           build/tests/j_string_test
           build/tests/j_endian_test
@@ -169,6 +180,7 @@ jobs:
   publish-latest:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs:
+      - ikos-core
       - protocol-tests
       - windows-x86
       - android
