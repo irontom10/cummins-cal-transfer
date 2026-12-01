@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-14 llvm-14 llvm-14-dev llvm-14-tools \
             cmake ninja-build g++ libboost-dev libboost-filesystem-dev \
-            libboost-thread-dev libgmp-dev libmpfr-dev libsqlite3-dev \
+            libboost-thread-dev libboost-test-dev libgmp-dev libmpfr-dev libsqlite3-dev \
             libtbb-dev zlib1g-dev libedit-dev libffi-dev python3
       - name: Build IKOS 3.5 with LLVM 14
         run: |
@@ -28,7 +28,9 @@ jobs:
           cmake -S "$RUNNER_TEMP/ikos-src" -B "$RUNNER_TEMP/ikos-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ikos" \
-            -DLLVM_CONFIG_EXECUTABLE=/usr/bin/llvm-config-14
+            -DLLVM_CONFIG_EXECUTABLE=/usr/bin/llvm-config-14 \
+            -DCLANG_EXECUTABLE=/usr/bin/clang-14 \
+            -DCLANGXX_EXECUTABLE=/usr/bin/clang++-14
           cmake --build "$RUNNER_TEMP/ikos-build" --parallel 2
           cmake --install "$RUNNER_TEMP/ikos-build"
           echo "$RUNNER_TEMP/ikos/bin" >> "$GITHUB_PATH"
