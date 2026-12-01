@@ -40,7 +40,7 @@ done
     awk '$2 == "T" {print $1}' | sort -u > "$out/entry-points.txt"
 test -s "$out/entry-points.txt"
 entries=$(paste -sd, "$out/entry-points.txt")
-ikos --entry-points="$entries" --format=text \
+ikos --entry-points="$entries" --format=text --color=no --display-summary=full \
     -o "$out/core.db" "$out/core.bc" 2>&1 | tee "$out/core.log"
 test -s "$out/core.db"
 
